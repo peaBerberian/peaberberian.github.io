@@ -711,7 +711,6 @@ export function create(_args, env) {
     if (card.dataset.matched === "false" && card.dataset.flipped === "false") {
       applyStyle(card, {
         transform: "rotateY(0deg) scale(1.05)",
-        backgroundColor: "#c0392b",
       });
     }
   }
@@ -725,7 +724,6 @@ export function create(_args, env) {
           index === selectedIndex
             ? "rotateY(0deg) scale(1.05)"
             : "rotateY(0deg)",
-        backgroundColor: "#e74c3c",
       });
     }
   }

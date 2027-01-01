@@ -170,14 +170,17 @@
     },
     {
       "id": "memory",
-      "title": "Memory",
+      "title": "Memory Game",
       "icon": "🦜",
       "defaultHeight": 600,
       "defaultWidth": 800,
       "sandboxed": true,
-      "defaultBackground": "windowActiveHeader",
+      "defaultBackground": "bgColor",
       "startMenu": {
         "list": "Games"
+      },
+      "desktop": {
+        "display": true
       }
     },
     {

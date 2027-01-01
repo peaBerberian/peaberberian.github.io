@@ -311,7 +311,6 @@ export function create(_args, env, abortSignal) {
         audio.playSound("score");
         resetBall();
       } else if (ball.x - ball.radius < 0) {
-        ball.dx = 5;
         rightScore++;
         audio.playSound("score");
         resetBall();

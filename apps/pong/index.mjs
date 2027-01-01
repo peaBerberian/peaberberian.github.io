@@ -59,6 +59,7 @@ export function create(_args, env, abortSignal) {
   let canvas;
   const audio = createAudioEngine();
   let hasStarted = false;
+  let isPaused = false;
   let userPaddle;
   let isTopPressed = false;
   let isDownPressed = false;
@@ -74,10 +75,12 @@ export function create(_args, env, abortSignal) {
     element: containerElt,
 
     onActivate: () => {
+      isPaused = false;
       document.addEventListener("keydown", onKeyDown);
       document.addEventListener("keyup", onKeyUp);
     },
     onDeactivate: () => {
+      isPaused = true;
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);
       isTopPressed = false;
@@ -248,6 +251,9 @@ export function create(_args, env, abortSignal) {
       }
 
       drawTheObjects(true, true);
+      if (isPaused) {
+        return;
+      }
 
       // Move the enemy paddle
       // TODO: Stop iterating with insane logic and find a good smart one :D

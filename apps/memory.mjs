@@ -431,6 +431,8 @@ export function create(_args, env) {
   }
 
   function initializeGame() {
+    cancelPreviousCardPreview();
+
     gameBoard = [];
     flippedCards = [];
     matchedPairs = 0;
@@ -481,17 +483,21 @@ export function create(_args, env) {
     }
   }
 
-  function showCardPreview() {
+  function cancelPreviousCardPreview() {
     if (previewTimeoutId !== null) {
       clearTimeout(previewTimeoutId);
       previewTimeoutId = null;
     }
+  }
 
+  function showCardPreview() {
+    cancelPreviousCardPreview();
     gameBoard.forEach((card) => {
       flipCard(card, true);
     });
 
     previewTimeoutId = setTimeout(() => {
+      previewTimeoutId = null;
       gameBoard.forEach((card) => {
         if (card.dataset.matched === "false") {
           flipCard(card, false);

@@ -322,14 +322,14 @@ export function create(_args, env, abortSignal) {
       bonusShip: null,
       score: 0,
       started: false,
-      gameOver: false,
-      gameOverAt: -Infinity,
+      gameOverAt: null, // `null` while the game is not over
       lastShot: 0,
       alienDirection: 1,
       ufoDirection: 1,
       gameWidth: 0,
       gameHeight: 0,
       level: 1,
+      isBossLevel: false,
       activePowerups: {
         SPREAD: 0,
         RAPIDFIRE: 0,
@@ -339,7 +339,6 @@ export function create(_args, env, abortSignal) {
       },
       combo: 0,
       lastKillTs: -Infinity,
-      comboTimeout: null,
       waveReadyAt: 0,
       lastPowerupSpawnTs: -Infinity,
       powerupSpawnFailures: 0,
@@ -360,9 +359,6 @@ export function create(_args, env, abortSignal) {
     config = {
       playerSpeed: 0.008 * gameState.gameWidth,
       bulletSpeed: 0.015 * gameState.gameHeight,
-      enemyBulletSpeed: 0.0035 * gameState.gameHeight,
-      enemyBaseSpeed: 0.002 * gameState.gameWidth,
-      enemySuppSpeed: 0,
       enemyDropDistance: 0.05 * gameState.gameHeight,
       fireRate: 170,
       playerSize: Math.max(20, 0.04 * gameState.gameWidth),
@@ -476,43 +472,40 @@ export function create(_args, env, abortSignal) {
     gameState.bonusShip = null;
   }
 
+  function getEnemyBulletSpeed() {
+    return 0.0035 * gameState.gameHeight * 1.03 ** (gameState.level - 1);
+  }
+
+  /**
+   * The fewer enemies left in the formation, the faster they go.
+   */
+  function getEnemySpeedBonus() {
+    const { level, isBossLevel } = gameState;
+    const { rows, cols } = getEnemyLayout(level, isBossLevel);
+    const nbAtStart = rows * cols + (isBossLevel ? 1 : 0);
+    const nbMissing = nbAtStart - gameState.enemies.length;
+    return 0.00015 * gameState.gameWidth * nbMissing;
+  }
+
   function setupEnemies() {
     clearEnemies();
     clearDivers();
-    let rows;
-    let cols;
-    const bossWave = gameState.level % 3 === 0;
-    switch (gameState.level) {
-      case 1:
-        rows = 3;
-        cols = 8;
-        break;
-      // case 2:
-      //   rows = 3;
-      //   cols = 9;
-      //   break;
-      default:
-        rows = 4;
-        cols = 8;
-        break;
-    }
-    if (bossWave) {
-      rows = Math.max(2, rows - 2);
-      cols = Math.max(5, cols - 2);
-    }
+    const { level, isBossLevel } = gameState;
+    const { rows, cols } = getEnemyLayout(level, isBossLevel);
+    // Wave 2 already adds a row of enemies, so only speed up from wave 3.
+    const nbSpeedUps = Math.max(0, gameState.level - 2);
+    const baseSpeed = 0.002 * gameState.gameWidth * 1.1 ** nbSpeedUps;
     const enemySize = config.enemySize || 25;
     const bossSize = enemySize * 2;
-    const bossFormationOffset = bossWave ? bossSize * 1.65 : 0;
+    const bossFormationOffset = isBossLevel ? bossSize * 1.65 : 0;
     const spacing = enemySize * 1.4;
     const totalWidth = cols * spacing;
     const startX = (gameState.gameWidth - totalWidth) / 2;
     const startY = gameState.gameHeight * 0.1;
 
-    if (bossWave) {
+    if (isBossLevel) {
       const bossHealth = 7 + Math.floor(gameState.level / 3) * 2;
       const boss = {
-        row: -1,
-        col: 0,
         isUfo: true,
         isBoss: true,
         health: bossHealth,
@@ -520,7 +513,7 @@ export function create(_args, env, abortSignal) {
         shotWeight: 3,
         diveWeight: 0,
         lastShotTs: -Infinity,
-        speed: config.enemyBaseSpeed * 1.1,
+        speed: baseSpeed * 1.1,
         x: (gameState.gameWidth - bossSize) / 2,
         y: startY,
         width: bossSize,
@@ -567,15 +560,13 @@ export function create(_args, env, abortSignal) {
         const shotWeight = row === 0 || isUfo ? 2 : 1;
         const diveWeight = row === rows - 2 ? 3 : 1;
         const enemy = {
-          row,
-          col,
           isUfo,
           isBoss: false,
           health: 1,
           maxHealth: 1,
           shotWeight,
           diveWeight,
-          speed: config.enemyBaseSpeed * (isUfo ? 2 : row === 0 ? 1.2 : 1),
+          speed: baseSpeed * (isUfo ? 2 : row === 0 ? 1.2 : 1),
           x: startX + col * spacing,
           y: startY + row * spacing + bossFormationOffset,
           width: enemySize,
@@ -721,7 +712,7 @@ export function create(_args, env, abortSignal) {
   }
 
   function shoot() {
-    if (!gameState.started || gameState.gameOver) {
+    if (!gameState.started || gameState.gameOverAt !== null) {
       return;
     }
     const now = gameTime;
@@ -1112,7 +1103,6 @@ export function create(_args, env, abortSignal) {
       width: source.width,
       height: source.height,
       element: source.element,
-      targetX: gameState.player.x + gameState.player.width / 2,
       speed: config.diveSpeed,
     };
     diver.element.style.animation = "diveEnemy 0.4s infinite";
@@ -1229,7 +1219,7 @@ export function create(_args, env, abortSignal) {
 
     gameState.enemyBullets = gameState.enemyBullets.filter((bullet) => {
       bullet.x += bullet.vx || 0;
-      bullet.y += bullet.vy || config.enemyBulletSpeed;
+      bullet.y += bullet.vy || getEnemyBulletSpeed();
       if (
         bullet.y >= gameState.gameHeight + bullet.height ||
         bullet.x < -bullet.width ||
@@ -1246,18 +1236,17 @@ export function create(_args, env, abortSignal) {
     if (gameState.enemies.length === 0 && gameState.divers.length === 0) {
       gameState.score += 500 * gameState.level;
       gameState.level++;
+      gameState.isBossLevel = gameState.level % 3 === 0;
       clearEnemyBullets();
       clearBullets();
       setupEnemies();
       gameState.waveReadyAt = gameTime + 900;
-      const isBossWave = gameState.level % 3 === 0;
       showPowerupLabel(
-        isBossWave ? `BOSS WAVE ${gameState.level}` : `WAVE ${gameState.level}`,
+        gameState.isBossLevel
+          ? `BOSS WAVE ${gameState.level}`
+          : `WAVE ${gameState.level}`,
       );
-      audio.playSound(isBossWave ? "boss" : "wave");
-      config.enemyBaseSpeed *= 1.1;
-      config.enemySuppSpeed = 0;
-      config.enemyBulletSpeed *= 1.03;
+      audio.playSound(gameState.isBossLevel ? "boss" : "wave");
       gameState.lastPowerupSpawnTs = -Infinity;
       gameState.lastEnemyShotTs = -Infinity;
       return;
@@ -1268,6 +1257,7 @@ export function create(_args, env, abortSignal) {
       return;
     }
 
+    const speedBonus = getEnemySpeedBonus();
     let shouldDropAlien = false;
     let shouldDropUfo = false;
 
@@ -1297,8 +1287,7 @@ export function create(_args, env, abortSignal) {
     } else {
       gameState.enemies.forEach((enemy) => {
         if (!enemy.isUfo) {
-          enemy.x +=
-            (enemy.speed + config.enemySuppSpeed) * gameState.alienDirection;
+          enemy.x += (enemy.speed + speedBonus) * gameState.alienDirection;
         }
       });
     }
@@ -1313,8 +1302,7 @@ export function create(_args, env, abortSignal) {
     } else {
       gameState.enemies.forEach((enemy) => {
         if (enemy.isUfo) {
-          enemy.x +=
-            (enemy.speed + config.enemySuppSpeed) * gameState.ufoDirection;
+          enemy.x += (enemy.speed + speedBonus) * gameState.ufoDirection;
         }
       });
     }
@@ -1354,7 +1342,7 @@ export function create(_args, env, abortSignal) {
     }
   }
 
-  function spawnEnemyBullet(shooter, vx = 0, vy = config.enemyBulletSpeed) {
+  function spawnEnemyBullet(shooter, vx = 0, vy = getEnemyBulletSpeed()) {
     const bulletSize = config.bulletSize;
     const bullet = {
       x: shooter.x + shooter.width / 2 - bulletSize / 2,
@@ -1384,7 +1372,7 @@ export function create(_args, env, abortSignal) {
   }
 
   function spawnBossBullets(boss) {
-    const speed = config.enemyBulletSpeed * (0.95 + gameState.level * 0.02);
+    const speed = getEnemyBulletSpeed() * (0.95 + gameState.level * 0.02);
     const pattern = [-0.58, -0.2, 0.2, 0.58];
     for (const angle of pattern) {
       spawnEnemyBullet(boss, Math.sin(angle) * speed, Math.cos(angle) * speed);
@@ -1464,7 +1452,6 @@ export function create(_args, env, abortSignal) {
             );
             enemy.element.remove();
             gameState.enemies.splice(j, 1);
-            config.enemySuppSpeed += 0.00015 * gameState.gameWidth;
             const mult = registerKill();
             gameState.score += (enemy.isBoss ? 80 : 10) * mult;
           }
@@ -1571,10 +1558,9 @@ export function create(_args, env, abortSignal) {
   }
 
   function endGame() {
-    if (gameState.gameOver) {
+    if (gameState.gameOverAt !== null) {
       return;
     }
-    gameState.gameOver = true;
     gameState.gameOverAt = gameTime;
     mousePressed = false;
     highScore = Math.max(highScore, gameState.score);
@@ -1620,7 +1606,6 @@ export function create(_args, env, abortSignal) {
         );
         enemy.element.remove();
         gameState.enemies.splice(j, 1);
-        config.enemySuppSpeed += 0.00015 * gameState.gameWidth;
         const mult = registerKill();
         gameState.score += (enemy.isBoss ? 80 : 10) * mult;
       }
@@ -1713,7 +1698,7 @@ export function create(_args, env, abortSignal) {
       playerElt.innerHTML = "";
       playerElt.appendChild(boomSvg);
       boomSvg.style.transform = `scale(${Math.min(deltaDmg / 250, 1)}) translate(0px, -${config.playerSize / 2}px)`;
-    } else if (!gameState.gameOver) {
+    } else if (gameState.gameOverAt === null) {
       playerElt.innerHTML = "";
       playerElt.appendChild(playerSprite);
     }
@@ -1753,7 +1738,7 @@ export function create(_args, env, abortSignal) {
       }
     }
 
-    if (gameState.gameOver) {
+    if (gameState.gameOverAt !== null) {
       clearAllBullets();
       gameOverScreen.style.display = "block";
       gameOverScreen.style.fontSize = config.hudSize * 1.5 + "px";
@@ -1809,7 +1794,7 @@ export function create(_args, env, abortSignal) {
       gameState.gameHeight > gameWrapper.offsetHeight
     ) {
       resetGameState();
-    } else if (!gameState.gameOver) {
+    } else if (gameState.gameOverAt === null) {
       updatePlayer();
       updateBullets();
       updateEnemies();
@@ -1888,7 +1873,7 @@ export function create(_args, env, abortSignal) {
   }
 
   function onMouseMove(e) {
-    if (!gameState.started || gameState.gameOver) {
+    if (!gameState.started || gameState.gameOverAt !== null) {
       return;
     }
     let clientX;
@@ -1913,7 +1898,7 @@ export function create(_args, env, abortSignal) {
   function onMouseDown(e) {
     e.preventDefault();
     audio.ensureAudio();
-    if (!gameState.gameOver) {
+    if (gameState.gameOverAt === null) {
       mousePressed = true;
       shoot();
     }
@@ -1925,7 +1910,7 @@ export function create(_args, env, abortSignal) {
 
   function onClick() {
     audio.ensureAudio();
-    if (gameState.gameOver) {
+    if (gameState.gameOverAt !== null) {
       if (gameTime - gameState.gameOverAt < 300) {
         return;
       }
@@ -1945,6 +1930,16 @@ export function create(_args, env, abortSignal) {
 //   img.src = url;
 //   return img;
 // }
+
+/**
+ * Rows and columns of regular enemies (so without the boss) in a wave.
+ */
+function getEnemyLayout(level, isBossLevel) {
+  if (isBossLevel) {
+    return { rows: 2, cols: 6 };
+  }
+  return { rows: level === 1 ? 3 : 4, cols: 8 };
+}
 
 /**
  * Apply multiple style attributes on a given element.

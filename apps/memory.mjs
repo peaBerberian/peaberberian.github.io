@@ -559,9 +559,9 @@ export function create(_args, env) {
         flippedCards.length = 0;
         for (const { card } of [first, second]) {
           applyStyle(card, {
-            backgroundColor: "#27ae60",
             transform: "rotateY(180deg) scale(1.1)",
           });
+          applyStyle(card.children[1], { background: "#27ae60" });
           setTimeout(() => {
             if (card.dataset.flipped === "true") {
               applyStyle(card, {

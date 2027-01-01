@@ -4,6 +4,7 @@ import { createAudioEngine } from "./audio.mjs";
 
 const TARGET_FPS = 60;
 const FRAME_DURATION = 1000 / TARGET_FPS; // ~16.67ms
+const MAX_FRAME_ADVANCE = 100; // in ms
 const LEFT_KEYS = ["a", "arrowleft"];
 const RIGHT_KEYS = ["d", "arrowright"];
 const FIRE_KEYS = [" ", "w", "arrowup"];
@@ -157,6 +158,7 @@ export function create(_args, env, abortSignal) {
 
   let gameState;
   let lastFrameTime;
+  let gameTime = 0;
   let animationId;
   let currentlyPressedKeys = {};
   let playerMouseX = null;
@@ -343,7 +345,7 @@ export function create(_args, env, abortSignal) {
       powerupSpawnFailures: 0,
       hasSpawnedFirstPowerup: false,
       lastEnemyShotTs: -Infinity,
-      nextBonusShipTs: performance.now() + 10000 + Math.random() * 8000,
+      nextBonusShipTs: gameTime + 10000 + Math.random() * 8000,
     };
     if (gameWrapper.offsetWidth > 0 && gameWrapper.offsetHeight > 0) {
       recheckGameStartupSize();
@@ -722,7 +724,7 @@ export function create(_args, env, abortSignal) {
     if (!gameState.started || gameState.gameOver) {
       return;
     }
-    const now = performance.now();
+    const now = gameTime;
     const effectiveFireRate =
       gameState.activePowerups.RAPIDFIRE > now
         ? config.fireRate * 0.3
@@ -833,7 +835,7 @@ export function create(_args, env, abortSignal) {
   }
 
   function trySpawnPowerup(x, y) {
-    const now = performance.now();
+    const now = gameTime;
     const maxActivePowerups = 3;
     const minSpawnDelay = 650;
     if (
@@ -860,7 +862,7 @@ export function create(_args, env, abortSignal) {
   }
 
   function spawnPowerup(x, y, isSuper) {
-    const now = performance.now();
+    const now = gameTime;
     const keys = Object.keys(POWERUP_TYPES).filter(
       (type) =>
         (type !== "EXTRALIFE" || gameState.player.lives < (isSuper ? 5 : 3)) &&
@@ -936,12 +938,11 @@ export function create(_args, env, abortSignal) {
   }
 
   function scheduleNextBonusShip() {
-    gameState.nextBonusShipTs =
-      performance.now() + 12000 + Math.random() * 10000;
+    gameState.nextBonusShipTs = gameTime + 12000 + Math.random() * 10000;
   }
 
   function trySpawnBonusShip() {
-    const now = performance.now();
+    const now = gameTime;
     if (
       gameState.bonusShip ||
       gameState.waveReadyAt > now ||
@@ -998,7 +999,7 @@ export function create(_args, env, abortSignal) {
   }
 
   function activatePowerup(type, def, isSuper = false) {
-    const now = performance.now();
+    const now = gameTime;
     let label = def.label;
     if (isSuper) {
       label = type === "EXTRALIFE" ? "+2 LIVES" : `SUPER ${label}`;
@@ -1067,7 +1068,7 @@ export function create(_args, env, abortSignal) {
   }
 
   function registerKill() {
-    const now = performance.now();
+    const now = gameTime;
     if (now - gameState.lastKillTs < config.comboWindow) {
       gameState.combo++;
     } else {
@@ -1159,7 +1160,7 @@ export function create(_args, env, abortSignal) {
         diver.y < gameState.player.y + gameState.player.height &&
         diver.y + diver.height > gameState.player.y
       ) {
-        const now = performance.now();
+        const now = gameTime;
         if (now - gameState.player.lastDamageTs > 600) {
           if (gameState.activePowerups.SHIELD > now) {
             // Shield absorbs it
@@ -1248,7 +1249,7 @@ export function create(_args, env, abortSignal) {
       clearEnemyBullets();
       clearBullets();
       setupEnemies();
-      gameState.waveReadyAt = performance.now() + 900;
+      gameState.waveReadyAt = gameTime + 900;
       const isBossWave = gameState.level % 3 === 0;
       showPowerupLabel(
         isBossWave ? `BOSS WAVE ${gameState.level}` : `WAVE ${gameState.level}`,
@@ -1262,7 +1263,7 @@ export function create(_args, env, abortSignal) {
       return;
     }
 
-    const now = performance.now();
+    const now = gameTime;
     if (gameState.waveReadyAt > now) {
       return;
     }
@@ -1406,7 +1407,7 @@ export function create(_args, env, abortSignal) {
   }
 
   function checkCollisions() {
-    const now = performance.now();
+    const now = gameTime;
     const shielded = gameState.activePowerups.SHIELD > now;
 
     // Player bullets vs enemies & shields
@@ -1574,7 +1575,7 @@ export function create(_args, env, abortSignal) {
       return;
     }
     gameState.gameOver = true;
-    gameState.gameOverAt = performance.now();
+    gameState.gameOverAt = gameTime;
     mousePressed = false;
     highScore = Math.max(highScore, gameState.score);
     audio.playSound("gameover");
@@ -1692,7 +1693,7 @@ export function create(_args, env, abortSignal) {
     });
 
     // Shield visualizer
-    const now = performance.now();
+    const now = gameTime;
     if (gameState.activePowerups.SHIELD > now) {
       const pad = config.playerSize * 0.3;
       applyStyle(shieldViz, {
@@ -1730,7 +1731,7 @@ export function create(_args, env, abortSignal) {
     // Active power-up strip
     powerupHud.innerHTML = "";
     powerupHud.style.top = 10 + config.hudSize * 1.7 + "px";
-    const nowTs = performance.now();
+    const nowTs = gameTime;
     for (const [type, expiry] of Object.entries(gameState.activePowerups)) {
       if (expiry > nowTs) {
         const def = POWERUP_TYPES[type];
@@ -1784,9 +1785,13 @@ export function create(_args, env, abortSignal) {
     const deltaTime = currentTime - lastFrameTime;
 
     if (deltaTime + 0.1 >= FRAME_DURATION) {
-      updateGame();
+      const newFrameTime = currentTime - (deltaTime % FRAME_DURATION);
+      // Capped because frames also stop without `onDeactivate` being called,
+      // e.g. when the browser tab is hidden.
+      gameTime += Math.min(newFrameTime - lastFrameTime, MAX_FRAME_ADVANCE);
+      lastFrameTime = newFrameTime;
 
-      lastFrameTime = currentTime - (deltaTime % FRAME_DURATION);
+      updateGame();
     }
     animationId = window.requestAnimationFrame(tick);
   }
@@ -1847,6 +1852,8 @@ export function create(_args, env, abortSignal) {
     gameWrapper.removeEventListener("click", onClick);
     cancelAnimationFrame(animationId);
     animationId = null;
+    currentlyPressedKeys = {};
+    mousePressed = false;
     //
     // if (resizeObserver) {
     //   resizeObserver.disconnect();
@@ -1919,7 +1926,7 @@ export function create(_args, env, abortSignal) {
   function onClick() {
     audio.ensureAudio();
     if (gameState.gameOver) {
-      if (performance.now() - gameState.gameOverAt < 300) {
+      if (gameTime - gameState.gameOverAt < 300) {
         return;
       }
       restartGame();

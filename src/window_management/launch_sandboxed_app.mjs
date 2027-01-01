@@ -74,7 +74,10 @@ export function launchSandboxedApp(
   abortSignal,
   callbacks = {},
 ) {
+  /** `true` once the iframe sent its `load` event and initial messages were sent. */
   let isIframeLoaded = false;
+  /** `true` once the app inside the iframe has signaled that it was loaded. */
+  let isAppLoaded = false;
   let isActivated = true;
   let resolveReady;
   let rejectReady;
@@ -129,6 +132,7 @@ export function launchSandboxedApp(
       env,
       callbacks,
       () => {
+        isAppLoaded = true;
         resolveReady();
         iframe.style.display = "block";
         spinnerElt.onClose();
@@ -184,7 +188,7 @@ export function launchSandboxedApp(
     ready,
     onActivate: () => {
       isActivated = true;
-      if (!isIframeLoaded) {
+      if (!isAppLoaded) {
         return;
       }
       if (!iframe.contains(document.activeElement)) {
@@ -201,7 +205,7 @@ export function launchSandboxedApp(
 
     onDeactivate: () => {
       isActivated = false;
-      if (!isIframeLoaded) {
+      if (!isAppLoaded) {
         return;
       }
       if (iframe.contains(document.activeElement)) {
